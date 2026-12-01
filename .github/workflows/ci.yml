@@ -143,3 +143,20 @@ jobs:
           fi
 
           echo "All docs consistent with demo output."
+
+  notify:
+    needs: [test, tree-sitter, security, check-demo-consistency]
+    if: failure()
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Push failure summary to Feishu
+        run: |
+          LOG=$(gh run view ${{ github.run_id }} --repo ${{ github.repository }} --log-failed 2>/dev/null | tail -30 | cut -c1-1500)
+          SHA8=$(echo "$GITHUB_SHA" | cut -c1-8)
+          TEXT=$(printf '🔴 CI 失败｜%s\n分支: %s\n提交: %s\n工作流: %s\n日志: %s/actions/runs/%s\n---- 最后几行 ----\n%s' \
+            '${{ github.repository }}' '${{ github.ref_name }}' "$SHA8" '${{ github.workflow }}' \
+            '${{ github.server_url }}/${{ github.repository }}' '${{ github.run_id }}' "$LOG")
+          jq -Rn --arg t "$TEXT" '{msg_type:"text",content:{text:$t}}' > payload.json
+          curl -s -X POST "${{ secrets.FEISHU_WEBHOOK }}" -H 'Content-Type: application/json' -d @payload.json
