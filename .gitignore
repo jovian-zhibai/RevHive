@@ -21,3 +21,6 @@ CLAUDE.md
 # private deployment artifacts
 deploy/.env
 deploy/reports/
+
+# Pi 本地快照
+.pi-snapshots/

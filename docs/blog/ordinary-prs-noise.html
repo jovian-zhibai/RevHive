@@ -88,7 +88,9 @@
 
     <h3><code>a044b02</code> &mdash; two comments, both noise</h3>
     <p>The commit adds <code>usedforsecurity=False</code> to the <code>hashlib</code> calls in HTTP Digest auth. That flag exists so the code keeps working under FIPS restrictions, where MD5 and SHA1 are otherwise blocked. It is a deliberate annotation meaning <em>this hash is part of a wire protocol, not a security primitive</em>.</p>
-    <p>The reviewer reported a <strong>high</strong> finding titled &ldquo;FIPS security bypass via usedforsecurity=False&rdquo;, plus a <strong>medium</strong> one about weak hashing for cnonce generation. Both restart from &ldquo;MD5 is weak&rdquo;, which has been true since 2004, and neither engages with what the diff does. The maintainers added the flag <em>because</em> the hash is not a security control. The reviewer read the flag as a security control being switched off.</p>
+    <p>The reviewer reported a <strong>high</strong> finding titled &ldquo;Weak Cryptographic Hash Algorithm (SHA-1) Used for Nonce Generation&rdquo;, plus a <strong>medium</strong> one about the entropy behind that nonce. Both restart from &ldquo;MD5/SHA-1 is weak&rdquo;, which has been true since 2004, and neither engages with what the diff does. The maintainers added the flag <em>because</em> the hash is not a security control. The reviewer treated the hash as the finding and the annotation as the context.</p>
+    <p>The flag itself was read correctly &mdash; that high finding describes <code>usedforsecurity=False</code> as &ldquo;a valid mitigation for the FIPS 140-2/3 requirement.&rdquo; The failure is not misreading the annotation. It is rating the algorithm on a line the diff barely touched, and never asking what the change was for. That distinction matters for the fix below: a model that understood the flag perfectly still produced this comment.</p>
+    <p class="text-sm text-gray-400"><em>Correction (2026-11-29):</em> this paragraph previously quoted a <strong>high</strong> finding titled &ldquo;FIPS security bypass via usedforsecurity=False&rdquo; and said the reviewer read the flag as a security control being switched off. I could not locate that finding in any stored run, and the run behind this commit says the opposite about the flag. The example above is the one the record actually contains.</p>
 
     <h3><code>fd62809</code> &mdash; one comment, overstated</h3>
     <p>Reported <strong>high</strong>: removing the <code>//</code>-to-<code>/</code> normalization may enable request smuggling, since some proxies treat <code>//evil.com/path</code> as a network-path reference. There is a real debate in that area and the finding is not stupid. But the change was made on purpose, after discussion, and &ldquo;may enable request smuggling&rdquo; is a much stronger claim than two lines of diff support.</p>
@@ -98,9 +100,9 @@
 
     <h2>The failure mode is one thing, repeated</h2>
 
-    <p>All three false positives have the same shape: <strong>the diff contains something that looks like a security control being removed or disabled, and the reviewer reacts to the shape without recovering the intent.</strong></p>
+    <p>Two of the three have the same shape: <strong>the diff touches something that has been wrong for a long time, and the reviewer reports the long-standing weakness instead of the change.</strong> MD5 and SHA-1 have been broken since 2004; neither commit made them more broken, and in the FIPS case the commit was an attempt to stay compatible while keeping them. Removing the <code>//</code> normalization looks like a sanitisation step disappearing, and &ldquo;may enable request smuggling&rdquo; is the shape reading. In both, the reason lives outside the diff: in the FIPS requirement, in the linked issue, in the discussion that decided the trade-off.</p>
 
-    <p><code>usedforsecurity=False</code> reads as &ldquo;we are telling the crypto library to skip security&rdquo;. Removing <code>//</code> normalization reads as &ldquo;we stopped sanitising the path&rdquo;. Both are locally true about the text and both are wrong about the change, because the reason lives outside the diff: in the FIPS requirement, in the linked issue, in the discussion that decided the trade-off.</p>
+    <p>What these three do <em>not</em> show is the reviewer misreading a flag. I thought they did, and the correction above is why I no longer say it. The weaker claim is the accurate one, and it still supports the same product decision: rate the change, not the neighbourhood.</p>
 
     <p>This is the mirror image of the recall problem. A reverted security fix is easy to catch precisely because the reason <em>is</em> visible in the diff: a guard clause disappeared and nothing replaced it. Real commits that touch security surfaces are hard because the reason is usually absent and the shape looks identical to a regression.</p>
 
@@ -120,7 +122,11 @@
 
     <h2>What changed in the product</h2>
 
-    <p>These findings are why the reviewer now has a confidence floor and only reports findings anchored to a specific line with a concrete failure path. &ldquo;MD5 is weak&rdquo; has no failure path, so it does not get to speak. &ldquo;This path is used for auth, therefore disabling FIPS checks on it is a bypass&rdquo; has no failure path either, because the premise is wrong.</p>
+    <p>These findings are why the reviewer now has a confidence floor and only reports findings anchored to a specific line with a concrete failure path. &ldquo;MD5 is weak&rdquo; has no failure path, so it does not get to speak.</p>
+
+    <p>That fix is narrower than I first claimed, and one of our own stored runs is the reason. On the same commit, a later run carried a <strong>critical</strong> finding asserting that <code>usedforsecurity</code> is a non-standard argument that raises <code>TypeError</code> in most production environments, and recommending its removal &mdash; which would have broken the FIPS compatibility the flag exists for. It is also false: the argument has been standard on <code>hashlib</code> since Python 3.9, and it works. That finding was anchored to a real file and line, stated its claim without hedging, and was correctly severe <em>given what it believed</em>. Every gate described on this page passed it, because they all ask whether a severity is proportionate to the claim, and none asks whether the claim is true.</p>
+
+    <p>So the honest scope: the anchoring and confidence work stops a reviewer from being loud about things it can only half-see. It does nothing about a reviewer that is confidently wrong about the standard library. That gap is open, and I do not have a mechanism for it that does not trade one failure mode for another.</p>
 
     <p>Recall went down when we added that. On the twenty commits it cost nothing, since none of the four comments was actionable. On the ten vulnerability cases it cost nothing either. That is the trade I want: wrong less often, at the price of being quiet more often.</p>
 
