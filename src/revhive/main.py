@@ -323,5 +323,142 @@ def demo(fmt: str, output: str):
         click.echo(ReviewReport(result).to_markdown())
 
 
+@cli.command()
+@click.option(
+    "--diff",
+    "-d",
+    "diff_ref",
+    default="HEAD~1",
+    help="Git diff reference to govern (default: HEAD~1)",
+)
+@click.option(
+    "--format",
+    "fmt",
+    type=click.Choice(["markdown", "json", "sarif"]),
+    default="markdown",
+)
+@click.option("--output", "-o", type=click.Path(), help="Write the report here")
+@click.option(
+    "--config",
+    "config_path",
+    type=click.Path(exists=True),
+    default=None,
+    help="Governance config (default: .revhive-governance.yml)",
+)
+def govern(diff_ref: str, fmt: str, output: str, config_path: str):
+    """Enforce merge governance on a diff (deterministic, no LLM call).
+
+    Exits 1 when the policy decides BLOCK, so it can be used directly as a
+    pre-commit hook or a CI gate.
+    """
+    import json
+    import subprocess
+    from dataclasses import asdict
+
+    from revhive.governance.config import GovernanceConfig
+    from revhive.governance.diff.parser import parse_diff
+    from revhive.governance.risk.engine import DiffRiskEngine
+    from revhive.governance.risk.models import MergeDecision
+
+    try:
+        raw_diff = subprocess.check_output(
+            ["git", "diff", diff_ref], stderr=subprocess.STDOUT, text=True
+        )
+    except (subprocess.CalledProcessError, FileNotFoundError) as exc:
+        detail = getattr(exc, "output", str(exc))
+        click.echo(f"Error running git diff: {detail}", err=True)
+        sys.exit(1)
+
+    if not raw_diff.strip():
+        click.echo("No changes detected.")
+        return
+
+    cfg = GovernanceConfig.load(config_path)
+    structured = parse_diff(raw_diff)
+    report = _run_with_timeout(
+        DiffRiskEngine(config=cfg).analyze(structured)
+    )
+    report.repo = "local"
+
+    if fmt == "json":
+        text = json.dumps(asdict(report), indent=2, default=str)
+    elif fmt == "sarif":
+        from revhive.governance.output import to_sarif
+
+        text = json.dumps(to_sarif(report), indent=2)
+    else:
+        text = report.to_markdown()
+
+    if output:
+        Path(output).write_text(text, encoding="utf-8")
+        click.echo(f"Governance report saved to {output}")
+    else:
+        click.echo(text)
+
+    # The audit trail is a side effect, never a reason to fail the run.
+    try:
+        from revhive.governance.audit.models import AuditEntry
+        from revhive.governance.audit.trail import AuditTrail
+
+        AuditTrail().log(
+            AuditEntry(
+                repo="local",
+                pr_number=0,
+                head_sha=diff_ref,
+                merge_decision=report.merge_decision.value,
+                risk_score=report.risk_score,
+                finding_count=len(report.findings),
+                deterministic_count=report.deterministic_count,
+                llm_count=report.llm_count,
+            )
+        )
+    except Exception:  # noqa: BLE001
+        logger.warning("Failed to write governance audit entry", exc_info=True)
+
+    if report.merge_decision == MergeDecision.BLOCK:
+        sys.exit(1)
+
+
+@cli.command()
+@click.option("--limit", "-n", default=20, type=int, help="How many entries to show")
+def audit(limit: int):
+    """Show the recent governance audit trail."""
+    from revhive.governance.audit.trail import AuditTrail
+
+    entries = AuditTrail().query()
+    if not entries:
+        click.echo("No governance audit entries found.")
+        return
+
+    header = (
+        f"{'Timestamp':<20} {'Repo':<24} {'Decision':<18} "
+        f"{'Score':<7} {'Findings':<9}"
+    )
+    click.echo(header)
+    click.echo("-" * len(header))
+    for entry in entries[-limit:]:
+        ts = entry.timestamp[:19] if entry.timestamp else "-"
+        click.echo(
+            f"{ts:<20} {entry.repo:<24} {entry.merge_decision:<18} "
+            f"{entry.risk_score:<7} {entry.finding_count:<9}"
+        )
+
+
+@cli.command("hook-install")
+def hook_install():
+    """Install a pre-commit hook that runs governance checks."""
+    from revhive.governance.hooks import install_hook
+
+    install_hook()
+
+
+@cli.command("hook-run")
+def hook_run():
+    """Run governance checks on staged changes (called by the hook)."""
+    from revhive.governance.hooks import pre_commit_hook
+
+    sys.exit(pre_commit_hook())
+
+
 if __name__ == "__main__":
     cli()

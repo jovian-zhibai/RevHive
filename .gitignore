@@ -24,3 +24,6 @@ deploy/reports/
 
 # Pi 本地快照
 .pi-snapshots/
+
+# Governance audit trail (local runs)
+.revhive/
