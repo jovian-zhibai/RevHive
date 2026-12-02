@@ -1,0 +1,62 @@
+# RevHive governance config — example.
+#
+# Copy to .revhive-governance.yml in the repository root, then run:
+#   revhive govern -d main
+#
+# Rules are evaluated in order for path_rules (first match wins), then
+# threshold_rules. Everything not matched falls through to default_action.
+
+governance:
+  mode: governance          # "governance" enforces; "review" reports only
+  default_action: allow     # allow | warn | require_approval | block
+  min_confidence: 0.7
+
+  # Path-scoped rules: the classic "auth code needs a human" policy.
+  path_rules:
+    - paths: ["src/auth/**", "src/**/auth/**", "migrations/**"]
+      risk_categories: ["auth_bypass", "secret_leakage", "permission_escalation"]
+      min_level: medium
+      action: block
+
+    - paths: [".github/workflows/**", "Dockerfile", "docker-compose.yml"]
+      risk_categories: ["*"]
+      min_level: high
+      action: require_approval
+      require_approval_from: ["@platform"]
+
+    - paths: ["docs/**", "**/*.md"]
+      risk_categories: ["*"]
+      min_level: critical
+      action: allow
+
+  # Score-scoped rules: applies whatever the file is.
+  threshold_rules:
+    - min_score: 85
+      action: block
+    - min_score: 60
+      action: require_approval
+      require_approval_from: ["@security-team"]
+    - min_score: 35
+      action: warn
+
+# Files governance never looks at.
+ignore:
+  - "docs/**"
+  - "**/*.md"
+  - "**/testdata/**"
+  - "**/*.lock"
+
+# Your own regex guards, evaluated like the built-in ones.
+custom_guards:
+  - name: internal-host
+    pattern: "https?://[a-z0-9.-]*\\.internal\\.corp"
+    category: data_exfiltration
+    level: high
+    message: "Internal hostname in source — likely a leaked internal endpoint"
+    suggestion: "Read it from configuration instead of hardcoding it"
+  - name: debug-pdb
+    pattern: "^\\s*import pdb|breakpoint\\(\\)"
+    category: debug_artifact
+    level: medium
+    file_pattern: "**/*.py"
+    message: "Debugger statement left in code"
