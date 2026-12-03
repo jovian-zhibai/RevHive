@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Setting up RevHive…</title>
   <meta name="robots" content="noindex">
-  <noscript><meta http-equiv="refresh" content="1;url=https://app.revhive.souljian.cn/setup"></noscript>
+  <noscript><meta http-equiv="refresh" content="1;url=https://revhive-app.souljian.cn/setup"></noscript>
   <style>
     :root { color-scheme: dark; }
     body {
@@ -34,7 +34,7 @@
   </div>
   <script>
     (function () {
-      var API = "https://app.revhive.souljian.cn/setup";
+      var API = "https://revhive-app.souljian.cn/setup";
       var target = API + window.location.search;
       var link = document.getElementById("go");
       link.href = target;
@@ -48,7 +48,7 @@
   <script>
   (function () {
     try {
-      var u = "https://app.revhive.souljian.cn/api/hit?p=" + encodeURIComponent(location.pathname) +
+      var u = "https://revhive-app.souljian.cn/api/hit?p=" + encodeURIComponent(location.pathname) +
               "&r=" + encodeURIComponent(document.referrer || "") + "&t=" + Date.now();
       new Image().src = u;
     } catch (e) {}

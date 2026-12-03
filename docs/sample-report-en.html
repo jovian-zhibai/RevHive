@@ -256,7 +256,7 @@ stock = db.<span class="f">query</span>(Item).<span class="f">get</span>(item_id
   <script>
   (function () {
     try {
-      var u = "https://app.revhive.souljian.cn/api/hit?p=" + encodeURIComponent(location.pathname) +
+      var u = "https://revhive-app.souljian.cn/api/hit?p=" + encodeURIComponent(location.pathname) +
               "&r=" + encodeURIComponent(document.referrer || "") + "&t=" + Date.now();
       new Image().src = u;
     } catch (e) {}
