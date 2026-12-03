@@ -67,7 +67,8 @@ def _validate_file_path(file_path: str, allow_outside_cwd: bool = False) -> Path
 
 
 @cli.command()
-@click.option("--file", "-f", type=click.Path(exists=True), help="Path to file for review")
+@click.argument("file_arg", metavar="[FILE]", required=False, type=click.Path(exists=True))
+@click.option("--file", "-f", "file", type=click.Path(exists=True), help="Path to file for review")
 @click.option("--diff", "-d", "diff_ref", help="Git diff reference (e.g., HEAD~1)")
 @click.option("--model", "-m", default=None, help="LLM model to use")
 @click.option("--fallback", default=None,
@@ -90,10 +91,17 @@ def _validate_file_path(file_path: str, allow_outside_cwd: bool = False) -> Path
               help="Run the review N times and report the median-risk pass "
                    "(default: 1). Single-pass severity is noisy; 2-3 passes "
                    "give a stable verdict at N times the token cost.")
-def review(file: str, diff_ref: str, model: str, output: str, fmt: str, timeout: int,
+def review(file_arg, file: str, diff_ref: str, model: str, output: str, fmt: str, timeout: int,
            max_file_size: int, allow_outside_cwd: bool, allow_plugins: bool, agents: str,
            fallback: str, pr_description: str, passes: int):
-    """Run code review on a file or git diff."""
+    """Run code review on a file or git diff.
+
+    
+    FILE can be given positionally — `revhive review app.py` — or with -f/--file.
+    """
+    file = file or file_arg
+    if file and file_arg and file != file_arg:
+        raise click.UsageError("Give the file positionally or with -f/--file, not both.")
     cfg = load_config()
     file_size_limit = max_file_size or _DEFAULT_MAX_FILE_SIZE
 
