@@ -10,6 +10,8 @@ from enum import Enum
 
 from langchain_core.messages import HumanMessage, SystemMessage
 
+from revhive.utils.claims import looks_like_runtime_claim, repro_is_pinned
+
 logger = logging.getLogger(__name__)
 
 
@@ -70,6 +72,12 @@ class ReviewFinding:
     line_number: int | None = None
     code_snippet: str | None = None
     suggestion: str | None = None
+    # A finding asserting how the runtime behaves is checkable, so it has to carry
+    # a repro that pins the interpreter. Without one it is reported as unverified
+    # and its severity is capped — see revhive.utils.claims.
+    runtime_claim: bool = False
+    repro: str | None = None
+    downgraded_from: Severity | None = None
 
 
 @dataclass
@@ -198,6 +206,8 @@ class BaseReviewAgent(ABC):
                         line_number=f.line_number,
                         code_snippet=f.code_snippet,
                         suggestion=f.suggestion,
+                        runtime_claim=bool(getattr(f, "runtime_claim", False)),
+                        repro=getattr(f, "repro", None),
                     )
                     for f in result.findings
                 ]
@@ -207,6 +217,7 @@ class BaseReviewAgent(ABC):
                 if file_path.startswith("diff:"):
                     from revhive.utils.anchors import anchor_diff_findings
                     findings, _ = anchor_diff_findings(findings, code)
+                findings = self._apply_runtime_claim_policy(findings)
                 # Estimate token usage from prompt + response text lengths
                 prompt_text = system_prompt + human_prompt
                 response_text = result.summary or ""
@@ -261,6 +272,7 @@ class BaseReviewAgent(ABC):
         if file_path.startswith("diff:"):
             from revhive.utils.anchors import anchor_diff_findings
             findings, _ = anchor_diff_findings(findings, code)
+        findings = self._apply_runtime_claim_policy(findings)
         # Use response metadata if available, otherwise estimate from text
         token_usage = response.response_metadata.get("token_usage", {}).get("total_tokens", 0)
         if not token_usage:
@@ -274,6 +286,30 @@ class BaseReviewAgent(ABC):
             model=self._model or "",
             parse_mode="regex",
         )
+
+    def _apply_runtime_claim_policy(self, findings: list[ReviewFinding]) -> list[ReviewFinding]:
+        """Cap findings that assert runtime behaviour without a pinned repro.
+
+        The failure this prevents: a review claims an argument "is non-standard and
+        raises TypeError in most production environments" — confident, specific,
+        checkable, and wrong. It was the first thing a reader went and tested.
+
+        Nothing is executed here (that needs a sandbox and is deliberately deferred).
+        The rule is only: if the prose asserts something a snippet could settle, the
+        finding has to carry that snippet, or it cannot stay CRITICAL/HIGH. Findings
+        that are critical because of what the code *does* — injection, auth bypass,
+        path traversal — do not match these patterns and keep their severity.
+        """
+        for f in findings:
+            if not (f.runtime_claim or looks_like_runtime_claim(f.title, f.description, f.suggestion)):
+                continue
+            f.runtime_claim = True
+            if repro_is_pinned(f.repro):
+                continue
+            if SEVERITY_ORDER.get(f.severity.value, 99) < SEVERITY_ORDER["medium"]:
+                f.downgraded_from = f.severity
+                f.severity = Severity.MEDIUM
+        return findings
 
     def _build_human_prompt(self, code: str, file_path: str) -> str:
         """Build the user-facing prompt with code context and expected output format."""
@@ -292,10 +328,16 @@ Output format for each finding:
 - Line: [Line number if applicable]
 - Description: [What's wrong]
 - Suggestion: [How to fix]
+- Runtime claim: [yes/no — say yes when the finding asserts how the language, its standard library, or a tool flag behaves at runtime]
+- Repro: [only when Runtime claim is yes — a minimal self-contained snippet that names the exact interpreter version, e.g. python3.9 -c '...']
+
+A runtime claim without a pinned repro is reported as unverified and capped at MEDIUM.
+If you cannot write the snippet, describe the impact and leave the runtime behaviour out
+of the finding — do not assert it.
 
 End with a brief summary of your review."""
 
-    _FIELD_RE = re.compile(r"^[-*\d.]*\s*\**\s*(Severity|Title|Line|Description|Suggestion|File)\s*\**\s*:\s*", re.IGNORECASE)
+    _FIELD_RE = re.compile(r"^[-*\d.]*\s*\**\s*(Severity|Title|Line|Description|Suggestion|File|Repro|Runtime claim)\s*\**\s*:\s*", re.IGNORECASE)
 
     def _parse_findings(self, response: str) -> list[ReviewFinding]:
         """Parse LLM response into structured findings.
@@ -349,6 +391,10 @@ End with a brief summary of your review."""
                         current["suggestion"] = value
                     case "file":
                         current["file_path"] = value
+                    case "repro":
+                        current["repro"] = value
+                    case "runtime claim":
+                        current["runtime_claim"] = value.strip().lower().startswith(("y", "true"))
             elif stripped:
                 # Multi-line continuation
                 if "suggestion" in current:
@@ -405,6 +451,8 @@ End with a brief summary of your review."""
             file_path=d.get("file_path"),
             line_number=d.get("line_number"),
             suggestion=d.get("suggestion"),
+            runtime_claim=bool(d.get("runtime_claim", False)),
+            repro=d.get("repro"),
         )
 
     def _extract_summary(self, response: str, findings: list[ReviewFinding] | None = None) -> str:

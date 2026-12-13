@@ -682,6 +682,19 @@ class ReviewReport:
     """Formatted review report."""
     result: AgentResult
 
+    @staticmethod
+    def _claim_tag(finding) -> str:
+        """Mark a finding that asserted runtime behaviour without a pinned repro.
+
+        The reader needs to know the finding was not downgraded because it is
+        unimportant, but because its claim was not checkable. Silently lowering
+        the severity would look like the reviewer changed its mind.
+        """
+        was = getattr(finding, "downgraded_from", None)
+        if not was:
+            return ""
+        return f" — ⚠️ unverified runtime claim, capped from {was.value.upper()}"
+
     def to_markdown(self) -> str:
         """Render the review result as a concise Markdown report.
 
@@ -730,7 +743,7 @@ class ReviewReport:
             lines.append(f"\n## 🟡 Medium ({len(medium)})\n")
             for f in medium:
                 loc = f" (`{f.file_path}:{f.line_number}`)" if f.file_path and f.line_number else ""
-                lines.append(f"- {f.title}{loc}")
+                lines.append(f"- {f.title}{loc}{self._claim_tag(f)}")
 
         # Low — count only
         if low:

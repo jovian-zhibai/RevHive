@@ -21,6 +21,22 @@ class Finding(BaseModel):
     line_number: int | None = Field(default=None, description="Line number if applicable")
     code_snippet: str | None = Field(default=None, description="Relevant code snippet")
     suggestion: str = Field(default="", description="How to fix")
+    runtime_claim: bool = Field(
+        default=False,
+        description=(
+            "True when the finding asserts how the language, its standard library, or a "
+            "tool flag behaves at runtime (e.g. 'this keyword raises TypeError'). "
+            "Such claims must come with a repro."
+        ),
+    )
+    repro: str | None = Field(
+        default=None,
+        description=(
+            "Minimal self-contained snippet that settles a runtime_claim, naming the exact "
+            "interpreter version (e.g. `python3.9 -c '...'`). Empty when the finding "
+            "asserts nothing checkable."
+        ),
+    )
 
     @model_validator(mode="before")
     @classmethod
