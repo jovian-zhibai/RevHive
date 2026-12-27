@@ -17,11 +17,12 @@ AI 代码审查工具。装在客户机器上，审他们的代码，输出审�
 
 | 什么时候 | 跑什么 | 合格线 |
 |---|---|---|
-| 改任何代码 | `pytest -q` | **321 个测试全过** |
+| 改任何代码 | `.venv-up/bin/python -m pytest -q` | **365 passed, 1 skipped**（收集 366 项） |
 | 改治理层 | 同上 + 检查门禁用例 | 全过 |
 | 发版前 | 同上 + build + 上传 | 测试过、PyPI 能查到新版本 |
 
 **测试数变了要同步改本文件。**
+跑测试只能用仓库自带的 `.venv-up`（`.venv-up/bin/python -m pytest`）：系统 `python`/`python3` 和 `~/.local/bin/python3.11` 都没装 pytest/ruff，仓库也没有标准 `.venv`。
 
 ## 换会话怎么接
 
